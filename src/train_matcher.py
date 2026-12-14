@@ -51,6 +51,12 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--model-out", default=str(MODEL_DIR / "matcher_lgbm.txt"))
     a = ap.parse_args()
+    # VALIDATION
+    from pathlib import Path
+    if not Path(a.candidates).exists():
+        raise FileNotFoundError(f"Candidates file not found (run build_candidates.py first): {a.candidates}")
+    if not (NORM_DIR / "train_source1_normalized.tsv").exists():
+        raise FileNotFoundError("Normalized train data not found (run normalize.py train first)")
     MODEL_DIR.mkdir(parents=True, exist_ok=True)
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
 
