@@ -30,6 +30,29 @@ S3   primary care specialists incorporated 141 08b 71 rd flushign new york
 
 Exact matching fails, and comparing every S1 record with every S2/S3 record is about 10^13 comparisons. So the pipeline first narrows the search (Stage A), then decides (Stage B).
 
+
+## 🚀 Quickstart (30 seconds)
+```bash
+# 1. Generate tiny synthetic dataset (no download needed)
+python utils/generate_sample.py --out data/sample --n-s1 100
+
+# 2. Run full pipeline on sample data
+python run_pipeline.py --split train --limit-s1 100 --k 10
+
+# 3. Check output
+cat output/matching_results.tsv | head -5
+
+🐳 Docker (Zero Setup)
+
+docker build -t amazon-ml-er .
+docker run -v $PWD/data:/app/data -v $PWD/output:/app/output amazon-ml-er --split test
+
+⚙️ Configuration
+
+Edit config.yaml or use CLI flags:
+python run_pipeline.py --split test --threshold 0.7 --k 25 --house-number
+```
+
 ## How it works
 
 ### Stage A: blocking (retrieval)
