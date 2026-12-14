@@ -41,6 +41,14 @@ def main():
     ap.add_argument("--threshold", type=float, required=True)
     ap.add_argument("--chunk", type=int, default=300_000, help="pairs per scoring chunk")
     a = ap.parse_args()
+    # VALIDATION
+    from pathlib import Path
+    if not Path(a.model).exists():
+        raise FileNotFoundError(f"Model not found (run train_matcher.py first): {a.model}")
+    if not Path(a.candidates).exists():
+        raise FileNotFoundError(f"Candidates not found (run build_candidates.py test first): {a.candidates}")
+    if not (NORM_DIR / "test_source1_normalized.tsv").exists():
+        raise FileNotFoundError("Normalized test data not found (run normalize.py test first)")
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     model = lgb.Booster(model_file=a.model)
