@@ -129,6 +129,15 @@ def main():
     ap.add_argument("--k", type=int, default=None, help="candidates kept per S1 (default 500 train, 17 test)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
+    # VALIDATION
+    from pathlib import Path
+    for i in (2, 3):
+        f = NORM_DIR / f"{a.split}_source{i}_normalized.tsv"
+        if not f.exists():
+            raise FileNotFoundError(f"Normalized file not found (run normalize.py first): {f}")
+    f1 = NORM_DIR / f"{a.split}_source1_normalized.tsv"
+    if not f1.exists():
+        raise FileNotFoundError(f"Normalized file not found (run normalize.py first): {f1}")
     k = a.k or (500 if a.split == "train" else 17)
     CAND_DIR.mkdir(parents=True, exist_ok=True)
     out = a.out or str(CAND_DIR / f"candidates_{a.split}.tsv.gz")
