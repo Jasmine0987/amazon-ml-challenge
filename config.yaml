@@ -1,0 +1,23 @@
+# Amazon ML Entity Resolution Pipeline Configuration
+# Copy to config.local.yaml to override without git changes
+
+pipeline:
+  split: "test"                    # "train" or "test"
+  k_candidates: 17                 # candidates per S1 (train: 500, test: 17)
+  threshold: "auto"                # float or "auto" (uses train_matcher best)
+  house_number_features: false     # enable 6 extra features (+0.028 F0.5)
+  limit_s1: null                   # limit S1 entities for testing (e.g., 50000)
+  chunk_size: 300000               # pairs per scoring chunk
+
+paths:
+  data_dir: "data"                 # raw TSV files
+  work_dir: "work"                 # normalized, candidates
+  model_dir: "models"              # trained LightGBM model
+  output_dir: "output"             # matching_results.tsv, candidate_pairs.tsv
+
+logging:
+  level: "INFO"                    # DEBUG, INFO, WARNING, ERROR
+  format: "%(asctime)s | %(levelname)-8s | %(message)s"
+  date_format: "%H:%M:%S"
+
+resumable: true                    # skip completed stages via .done files
