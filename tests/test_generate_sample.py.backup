@@ -1,0 +1,165 @@
+"""Tests for the synthetic entity resolution dataset generator."""
+
+import csv
+import os
+import tempfile
+import pytest
+
+from utils.generate_sample import generate_synthetic_dataset
+
+
+class TestGenerateSyntheticDataset:
+    """Test that the generator produces correct output."""
+
+    def test_generate_synthetic_dataset_basic(self):
+        """Test basic generation with default parameters."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            generate_synthetic_dataset(tmpdir, seed=42)
+
+            # Check all expected files exist
+            expected_files = [
+                "train_source1.tsv",
+                "train_source2.tsv",
+                "train_source3.tsv",
+                "test_source2.tsv",
+                "test_source3.tsv",
+                "train_ground_truth.tsv",
+                "test_ground_truth.tsv",
+            ]
+
+            for fname in expected_files:
+                fpath = os.path.join(tmpdir, fname)
+                assert os.path.isfile(fpath), f"Expected file {fname} not found"
+
+    def test_s1_ids_unique_within_source(self):
+        """Test that S1 entity IDs are unique within train_source1.tsv."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            generate_synthetic_dataset(tmpdir, seed=42)
+
+            with open(os.path.join(tmpdir, "train_source1.tsv"), encoding="utf-8") as f:
+                reader = csv.DictReader(f, delimiter="\t")
+                s1_ids = [row["entity_id"] for row in reader]
+
+            assert len(s1_ids) == len(set(s1_ids)), \
+                f"S1 IDs not unique: {len(s1_ids)} IDs for {len(set(s1_ids))} unique"
+
+    def test_ground_truth_matches_refer_valid_ids(self):
+        """Test that ground truth matched entity IDs reference valid S2/S3 entities.
+
+        Verifies that every S2- or S3- ID listed in ground truth actually exists
+        in the corresponding source file. Uses set-based checking to handle any
+        number of entities."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            generate_synthetic_dataset(tmpdir, seed=42)
+
+            # Read train ground truth
+            with open(os.path.join(tmpdir, "train_ground_truth.tsv"), encoding="utf-8") as f:
+                reader = csv.DictReader(f, delimiter="\t")
+                gt_rows = list(reader)
+
+            # Read train source 2 entity IDs
+            with open(os.path.join(tmpdir, "train_source2.tsv"), encoding="utf-8") as f:
+                reader = csv.DictReader(f, delimiter="\t")
+                s2_ids = set(row["entity_id"] for row in reader)
+
+            # Read train source 3 entity IDs
+            with open(os.path.join(tmpdir, "train_source3.tsv"), encoding="utf-8") as f:
+                reader = csv.DictReader(f, delimiter="\t")
+                s3_ids = set(row["entity_id"] for row in reader)
+
+            # Verify all ground truth matches reference existing entities
+            errors = []
+            for row in gt_rows:
+                s1_id = row["source1_entity_id"]
+                matched_ids = [mid.strip() for mid in row["matched_entity_ids"].split(",") if mid.strip()]
+
+                for mid in matched_ids:
+                    if mid.startswith("S2-") and mid not in s2_ids:
+                        errors.append(f"{s1_id}: S2 entity {mid} not in train_source2.tsv")
+                    elif mid.startswith("S3-") and mid not in s3_ids:
+                        errors.append(f"{s1_id}: S3 entity {mid} not in train_source3.tsv")
+
+            assert len(errors) == 0, f"Ground truth references non-existent entities: {'; '.join(errors[:5])}"
+
+    def test_positive_examples_have_matches(self):
+        """Test that positive (matching) examples have S2 and S3 matches recorded.
+
+        In the synthetic data, every S1 entity in the training set should have
+        both S2 and S3 matches recorded in the ground truth."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            generate_synthetic_dataset(tmpdir, seed=42)
+
+            with open(os.path.join(tmpdir, "train_ground_truth.tsv"), encoding="utf-8") as f:
+                reader = csv.DictReader(f, delimiter="\t")
+                gt_rows = list(reader)
+
+            # Each S1 entity should have at least some matches
+            unmatched = [row["source1_entity_id"] for row in gt_rows if not row["matched_entity_ids"].strip()]
+            assert len(unmatched) == 0, f"S1 entities with no matches: {unmatched[:5]}"
+
+    def test_seed_produces_identical_output(self):
+        """Test that the same seed produces identical output."""
+        with tempfile.TemporaryDirectory() as tmpdir1, \
+             tempfile.TemporaryDirectory() as tmpdir2:
+            generate_synthetic_dataset(tmpdir1, seed=42)
+            generate_synthetic_dataset(tmpdir2, seed=42)
+
+            # Compare all file contents
+            for fname in ["train_source1.tsv", "train_source2.tsv", "train_source3.tsv",
+                         "test_source2.tsv", "test_source3.tsv",
+                         "train_ground_truth.tsv", "test_ground_truth.tsv"]:
+                with open(os.path.join(tmpdir1, fname), encoding="utf-8") as f1:
+                    with open(os.path.join(tmpdir2, fname), encoding="utf-8") as f2:
+                        content1 = f1.read()
+                        content2 = f2.read()
+                        assert content1 == content2, \
+                            f"Seed 42 produced different {fname} content"
+
+    def test_train_test_identities_split_correctly(self):
+        """Test that train and test identity sets are from disjoint halves.
+
+        The generator splits identities: first half for training, second half
+        for testing. No entity should appear in both train and test ground truth."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            generate_synthetic_dataset(tmpdir, seed=42)
+
+            # Read train ground truth S1 IDs
+            with open(os.path.join(tmpdir, "train_ground_truth.tsv"), encoding="utf-8") as f:
+                reader = csv.DictReader(f, delimiter="\t")
+                train_gt_ids = set(row["source1_entity_id"] for row in reader)
+
+            # Read test ground truth S1 IDs
+            with open(os.path.join(tmpdir, "test_ground_truth.tsv"), encoding="utf-8") as f:
+                reader = csv.DictReader(f, delimiter="\t")
+                test_gt_ids = set(row["source1_entity_id"] for row in reader)
+
+            # Train and test should have no identity overlap
+            overlap = train_gt_ids & test_gt_ids
+            assert len(overlap) == 0, \
+                f"Train and test S1 identities overlap: {len(overlap)} entities in both"
+
+    def test_file_formats(self):
+        """Test that all TSV files have correct tab-separated format."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            generate_synthetic_dataset(tmpdir, seed=42)
+
+            expected_headers = {
+                "train_source1.tsv": "entity_id\tbusiness_name\tbusiness_address\tcountry",
+                "train_source2.tsv": "entity_id\tbusiness_name\tbusiness_address\tcountry",
+                "train_source3.tsv": "entity_id\tbusiness_name\tbusiness_address\tcountry",
+                "test_source2.tsv": "entity_id\tbusiness_name\tbusiness_address\tcountry",
+                "test_source3.tsv": "entity_id\tbusiness_name\tbusiness_address\tcountry",
+                "train_ground_truth.tsv": "source1_entity_id\tmatched_entity_ids",
+                "test_ground_truth.tsv": "source1_entity_id\tmatched_entity_ids",
+            }
+
+            for fname, expected_header in expected_headers.items():
+                fpath = os.path.join(tmpdir, fname)
+                with open(fpath, encoding="utf-8") as f:
+                    header = f.readline().strip()
+                    assert header == expected_header, \
+                        f"{fname} has wrong header: {header!r}, expected {expected_header!r}"
+
+
+if __name__ == "__main__":
+    pytest.main([__file__, "-v"])

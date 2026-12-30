@@ -7,6 +7,7 @@ top-K candidates per S1 ranked by how many independent keys they share.
 Output: work/candidates/candidates_<split>.tsv.gz (source1_entity_id, candidate_entity_id),
 grouped by S1, best candidate first (row order within an S1 is the candidate rank).
 """
+
 import argparse
 import gzip
 import re
@@ -14,13 +15,33 @@ from collections import Counter, defaultdict
 
 import pandas as pd
 
-from common import CAND_DIR, CHUNK, NORM_DIR
+from src.common import CAND_DIR, CHUNK, NORM_DIR
 
-MAX_KEY_FREQ = 1200   # drop keys shared by more records than this
+MAX_KEY_FREQ = 1200  # drop keys shared by more records than this
 MIN_TOKEN_LEN = 3
-STOPWORDS = {"the", "and", "for", "inc", "llc", "ltd", "limited", "company", "corp", "corporation",
-             "co", "corporate", "group", "services", "service", "solutions", "solution",
-             "international", "india", "usa", "us"}
+STOPWORDS = {
+    "the",
+    "and",
+    "for",
+    "inc",
+    "llc",
+    "ltd",
+    "limited",
+    "company",
+    "corp",
+    "corporation",
+    "co",
+    "corporate",
+    "group",
+    "services",
+    "service",
+    "solutions",
+    "solution",
+    "international",
+    "india",
+    "usa",
+    "us",
+}
 
 
 def clean(x):
@@ -32,7 +53,11 @@ def clean(x):
 
 def tokens(text):
     text = clean(text)
-    return [t for t in text.split() if len(t) >= MIN_TOKEN_LEN and t not in STOPWORDS] if text else []
+    return (
+        [t for t in text.split() if len(t) >= MIN_TOKEN_LEN and t not in STOPWORDS]
+        if text
+        else []
+    )
 
 
 def name_keys(name):
@@ -41,15 +66,15 @@ def name_keys(name):
         return set()
     keys = set()
     for t in ts:
-        keys.add(("NT", t))                      # distinctive token
+        keys.add(("NT", t))  # distinctive token
         if len(t) >= 5:
-            keys.add(("NP5", t[:5]))             # 5-char prefix
+            keys.add(("NP5", t[:5]))  # 5-char prefix
         if len(t) >= 6:
-            keys.add(("NP6", t[:6]))             # 6-char prefix
+            keys.add(("NP6", t[:6]))  # 6-char prefix
     if len(name) >= 5:
-        keys.add(("NE", name))                   # whole name
+        keys.add(("NE", name))  # whole name
     if len(ts) >= 2:
-        keys.add(("NS", " ".join(sorted(ts))))   # sorted tokens
+        keys.add(("NS", " ".join(sorted(ts))))  # sorted tokens
     return keys
 
 
@@ -63,35 +88,45 @@ def address_keys(address):
     keys = set()
     for t in ts:
         if len(t) >= 4:
-            keys.add(("AT", t))                  # address token
+            keys.add(("AT", t))  # address token
             if number:
-                keys.add(("AN", number + "|" + t))   # number + token
+                keys.add(("AN", number + "|" + t))  # number + token
         if len(t) >= 6:
-            keys.add(("AP6", t[:6]))             # 6-char prefix
+            keys.add(("AP6", t[:6]))  # 6-char prefix
     return keys
 
 
 def all_keys(name, address, country):
     country = clean(country)
-    return {("C", country) + k for k in name_keys(name)} | {("C", country) + k for k in address_keys(address)}
+    return {("C", country) + k for k in name_keys(name)} | {
+        ("C", country) + k for k in address_keys(address)
+    }
 
 
 def row_keys(row):
-    return all_keys(clean(row.business_name_normalized), clean(row.business_address_normalized), row.country)
+    return all_keys(
+        clean(row.business_name_normalized),
+        clean(row.business_address_normalized),
+        row.country,
+    )
 
 
 def build_index(path):
     """Two passes: count key frequencies, then index only keys that are not too common."""
     print(f"indexing {path.name} ...")
     freq = Counter()
-    for ch in pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, chunksize=CHUNK):
+    for ch in pd.read_csv(
+        path, sep="\t", dtype=str, keep_default_na=False, chunksize=CHUNK
+    ):
         for r in ch.itertuples(index=False):
             freq.update(row_keys(r))
     usable = {k for k, n in freq.items() if n <= MAX_KEY_FREQ}
     print(f"  {len(freq):,} keys, {len(usable):,} usable")
     del freq
     index = defaultdict(list)
-    for ch in pd.read_csv(path, sep="\t", dtype=str, keep_default_na=False, chunksize=CHUNK):
+    for ch in pd.read_csv(
+        path, sep="\t", dtype=str, keep_default_na=False, chunksize=CHUNK
+    ):
         for r in ch.itertuples(index=False):
             for k in row_keys(r):
                 if k in usable:
@@ -103,7 +138,9 @@ def generate(s1_path, idx2, idx3, out_path, k, limit=None):
     done = pairs = 0
     with gzip.open(out_path, "wt") as out:
         out.write("source1_entity_id\tcandidate_entity_id\n")
-        for ch in pd.read_csv(s1_path, sep="\t", dtype=str, keep_default_na=False, chunksize=CHUNK):
+        for ch in pd.read_csv(
+            s1_path, sep="\t", dtype=str, keep_default_na=False, chunksize=CHUNK
+        ):
             for r in ch.itertuples(index=False):
                 score = Counter()
                 for key in row_keys(r):
@@ -123,10 +160,19 @@ def generate(s1_path, idx2, idx3, out_path, k, limit=None):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("split", choices=["train", "test"])
-    ap.add_argument("--limit", type=int, default=None, help="only the first N S1 entities")
-    ap.add_argument("--k", type=int, default=None, help="candidates kept per S1 (default 500 train, 17 test)")
+    ap.add_argument(
+        "--limit", type=int, default=None, help="only the first N S1 entities"
+    )
+    ap.add_argument(
+        "--k",
+        type=int,
+        default=None,
+        help="candidates kept per S1 (default 500 train, 17 test)",
+    )
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
     k = a.k or (500 if a.split == "train" else 17)

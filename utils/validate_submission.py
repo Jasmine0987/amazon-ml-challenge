@@ -155,7 +155,7 @@ def validate_id_list_file(path, expected_header, col_label, required, valid_ids,
             for mid in id_set:
                 if mid.startswith("S1-"):
                     self_matches.add(mid)
-                elif not mid.startswith(("S2-", "S3-")):
+                if not mid.startswith(("S2-", "S3-")):  # Fixed: was elif, now if
                     wrong_prefix.add(mid)
                 elif valid_ids is not None and mid not in valid_ids:
                     unknown.add(mid)
@@ -205,7 +205,7 @@ def validate_id_list_file(path, expected_header, col_label, required, valid_ids,
     return mapping
 
 
-def validate(matching_path, candidate_path, test_dir, check_ids=False):
+def validate(matching_path, candidate_path=None, test_dir=None, check_ids=False):
     """Validate the submission output(s); return ``(errors, warnings)`` lists.
 
     ``check_ids`` (``--check-ids``) turns on the optional, memory-heavy check that

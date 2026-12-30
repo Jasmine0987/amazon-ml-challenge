@@ -1,0 +1,24 @@
+PROJECT: Entity Resolution Pipeline
+DATA: Competition dataset supplied for this project
+
+PIPELINE:
+- Data normalization
+- Candidate generation
+- Feature engineering
+- LightGBM matching
+- Threshold tuning
+- Submission generation
+
+PREVIOUSLY RECORDED RESULTS:
+- S1 entities: 250
+- Recall@17: 0.996
+- Recall@25: 0.996
+- Recall@50: 0.998
+- Best synthetic-validation threshold: 0.3997938138757119
+- Entity-level F0.5: 0.9987
+- Automated tests: 47 passed
+
+NOTE:
+These evaluation figures are from the available competition dataset
+and its validation setup. They are not independently verified
+real-world generalization results.

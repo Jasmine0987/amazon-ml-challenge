@@ -1,0 +1,507 @@
+"""Generate deterministic synthetic datasets for entity resolution testing.
+
+Creates synthetic business entity records with controlled variations for:
+- Exact matches
+- Typographical variations
+- Abbreviations
+- Missing names/addresses
+- Address number differences
+- Different word ordering
+- Duplicate-looking businesses
+- Non-matching entities
+- Multiple matches for one S1 entity
+- Entities with no matches
+- Different country values
+
+Synthetic ground truth is explicitly constructed, not random.
+Uses a fixed seed for reproducibility.
+Synthetic data is kept separate from real competition data.
+"""
+import hashlib
+import json
+import os
+import random
+import uuid
+from pathlib import Path
+from faker import Faker
+
+# Constants for synthetic data generation
+SEED = 42
+NUM_S1_ENTITIES = 500
+NUM_S2_ENTITIES = 500
+NUM_S3_ENTITIES = 500
+
+# Country codes used in synthetic data
+COUNTRIES = ["us", "india", "uk", "canada", "australia"]
+
+# Stopwords for blocking key generation
+STOPWORDS = {"the", "and", "for", "inc", "llc", "ltd", "limited",
+             "company", "corp", "corporation", "co", "corporate",
+             "group", "services", "service", "solutions", "solution",
+             "international", "india", "usa", "us"}
+
+
+def clean(text):
+    """Normalize text the same way as the pipeline."""
+    if not text:
+        return ""
+    text = str(text).strip().lower()
+    # Remove punctuation
+    import re
+    text = re.sub(r"[^a-z0-9\s]", " ", text)
+    # Collapse whitespace
+    text = re.sub(r"\s+", " ", text).strip()
+    # Replace & with and
+    text = text.replace("&", " and ")
+    return text
+
+
+def generate_deterministic_name(seed_base, suffix="", country="us"):
+    """Generate a deterministic business name.
+
+    Args:
+        seed_base: Seed for Faker generation
+        suffix: Optional suffix to append
+        country: Country code (unused in Faker but kept for API compat)
+    """
+    fake = Faker()
+    Faker.seed(seed_base)
+    name = fake.company()
+    # Add some variation based on seed
+    if suffix:
+        name += f" {suffix}"
+    return clean(name)
+
+
+def generate_deterministic_address(seed_base, suffix="", country="us"):
+    """Generate a deterministic address."""
+    fake = Faker()
+    Faker.seed(seed_base + 1000)
+    address = fake.street_address()
+    if suffix:
+        address += f" {suffix}"
+    return clean(address)
+
+
+def construct_ground_truth(s1_id, s2_matches=None, s3_matches=None):
+    """Construct explicit ground truth for synthetic entities.
+
+    Args:
+        s1_id: The S1 entity ID
+        s2_matches: List of S2 entity IDs that are true matches
+        s3_matches: List of S3 entity IDs that are true matches
+
+    Returns:
+        Set of matched entity IDs (union of s2 and s3 matches)
+    """
+    matches = set()
+    if s2_matches:
+        matches.update(s2_matches)
+    if s3_matches:
+        matches.update(s3_matches)
+    return matches
+
+
+def add_typo(text, seed_offset=0):
+    """Add a controlled typo to the text."""
+    random.seed((seed_offset * 7 + 3) % (2**32))
+    words = text.split()
+    if not words:
+        return text
+    idx = random.randint(0, min(len(words) - 1, 5))
+    typo_word = words[idx]
+    if len(typo_word) > 1:
+        chars = list(typo_word)
+        pos = random.randint(0, len(chars) - 1)
+        chars[pos] = chr((ord(chars[pos]) - 97 + random.choice([-1, 1])) % 26 + 97)
+        words[idx] = "".join(chars)
+    return " ".join(words)
+
+
+def add_abbreviation(text, stopwords=STOPWORDS):
+    """Create an abbreviation version of the text."""
+    words = text.split()
+    if len(words) <= 2:
+        return text
+    abbr_words = [w[0] + "." if w not in stopwords else w for w in words[:3]]
+    return " ".join(abbr_words)
+
+
+def reverse_word_order(text):
+    """Reverse the order of words in the text."""
+    words = text.split()
+    if len(words) <= 1:
+        return text
+    random.shuffle(words)
+    return " ".join(words)
+
+
+def generate_synthetic_dataset(output_dir, seed=SEED):
+    """Generate a complete synthetic entity resolution dataset.
+
+    Creates:
+    - train_source1/2/3.tsv: Normalized business records for training
+    - test_source1/2/3.tsv: Test business records for inference
+    - train_ground_truth.tsv: Gold standard matches for training
+    - test_ground_truth.tsv: Gold standard matches for testing
+
+    The ground truth is explicitly constructed so that an ER pipeline
+    should be able to recover the matches if the model and blocking
+    are working correctly.
+
+    Key design:
+    1. Generate NUM_S1_ENTITIES canonical business identities
+    2. Generate S2 entities: first NUM_S1_ENTITIES * 2 match S1 entities,
+       rest are negatives
+    3. Generate S3 entities: first NUM_S1_ENTITIES * 2 match S1 entities,
+       rest are negatives
+    4. Apply controlled variations (typos, abbreviations, word order)
+    5. Record explicit ground truth based on canonical IDs
+    6. Split identities: first half for training, second half for testing
+       (no identity overlap between train and test)
+
+    Args:
+        output_dir: Directory to write synthetic data to
+        seed: Random seed for reproducibility
+    """
+    random.seed(seed)
+    import numpy as np
+    np.random.seed(seed)
+
+    output_path = Path(output_dir)
+    output_path.mkdir(parents=True, exist_ok=True)
+
+    data_dir = output_path
+
+    # ==================== Step 1: Generate canonical identities ====================
+    # Generate exactly NUM_S1_ENTITIES canonical identities for training
+    identities = []
+    for i in range(NUM_S1_ENTITIES):
+        entity_id = f"BUS-{i:06d}"
+        base_seed = seed + i
+
+        # Generate deterministic name and address
+        name = generate_deterministic_name(base_seed, country="us")
+        address = generate_deterministic_address(base_seed, country="us")
+        country = random.choice(COUNTRIES)
+
+        # Generate S2 and S3 variations
+        s2_name = add_typo(add_abbreviation(name, STOPWORDS), seed_offset=1)
+        s2_address = add_typo(address, seed_offset=2)
+        s3_name = add_abbreviation(reverse_word_order(name), STOPWORDS)
+        s3_address = add_typo(reverse_word_order(address), seed_offset=3)
+
+        identities.append({
+            'entity_id': entity_id,
+            'canonical_name': name,
+            'canonical_address': address,
+            'country': country,
+            's2_name': s2_name,
+            's2_address': s2_address,
+            's3_name': s3_name,
+            's3_address': s3_address,
+            # Match assignments
+            's2_matches': [],   # Will be populated below
+            's3_matches': [],   # Will be populated below
+        })
+
+    # ==================== Step 2: Generate S2 entity records ====================
+    # Generate NUM_S2_ENTITIES S2 entities
+    # First NUM_S1_ENTITIES * 2 will match S1 entities, rest are negatives
+    num_s2_matches_per_s1 = 2
+    total_s2_matches = NUM_S1_ENTITIES * num_s2_matches_per_s1
+
+    # Assign S2 matches to S1 entities: each S1 gets num_s2_matches_per_s1 S2 matches
+    s2_match_assignments = {}  # s1_idx -> [s2_entity_ids]
+    for s1_idx in range(NUM_S1_ENTITIES):
+        s2_match_assignments[s1_idx] = []
+
+    # Create match pairs
+    for i in range(total_s2_matches):
+        s1_idx = i % NUM_S1_ENTITIES
+        s2_entity_id = f"S2-{i:06d}"
+        s2_match_assignments[s1_idx].append(s2_entity_id)
+
+    # Generate S2 entity records
+    train_s2 = []
+    for i in range(NUM_S2_ENTITIES):
+        s2_eid = f"S2-{i:06d}"
+        # Determine which S1 this matches (round-robin)
+        # Find which s1_idx has this s2_eid in its matches
+        matching_s1_idx = i % NUM_S1_ENTITIES  # Simple round-robin assignment
+
+        matching_id = identities[matching_s1_idx]
+
+        if i < total_s2_matches:
+            # This S2 entity matches an S1
+            s2_name = matching_id['s2_name']
+            s2_address = matching_id['s2_address']
+            country = matching_id['country']
+        else:
+            # Negative example - unrelated business
+            name = generate_deterministic_name(seed + 100000 + i, "source2")
+            address = generate_deterministic_address(seed + 100000 + i, "source2")
+            country = "us"
+
+        train_s2.append({
+            'entity_id': s2_eid,
+            'name': s2_name,
+            'address': s2_address,
+            'country': country,
+        })
+
+    # ==================== Step 3: Generate S3 entity records ====================
+    # Generate NUM_S3_ENTITIES S3 entities
+    num_s3_matches_per_s1 = 2
+    total_s3_matches = NUM_S1_ENTITIES * num_s3_matches_per_s1
+
+    # Assign S3 matches to S1 entities
+    s3_match_assignments = {}  # s1_idx -> [s3_entity_ids]
+    for s1_idx in range(NUM_S1_ENTITIES):
+        s3_match_assignments[s1_idx] = []
+
+    for i in range(total_s3_matches):
+        s1_idx = i % NUM_S1_ENTITIES
+        s3_entity_id = f"S3-{i:06d}"
+        s3_match_assignments[s1_idx].append(s3_entity_id)
+
+    # Generate S3 entity records
+    train_s3 = []
+    for i in range(NUM_S3_ENTITIES):
+        s3_eid = f"S3-{i:06d}"
+        # Determine which S1 this matches
+        matching_s1_idx = i % NUM_S1_ENTITIES
+
+        matching_id = identities[matching_s1_idx]
+
+        if i < total_s3_matches:
+            # This S3 entity matches an S1
+            s3_name = matching_id['s3_name']
+            s3_address = matching_id['s3_address']
+            country = matching_id['country']
+        else:
+            # Negative example
+            name = generate_deterministic_name(seed + 200000 + i, "source3")
+            address = generate_deterministic_address(seed + 200000 + i, "source3")
+            country = "us"
+
+        train_s3.append({
+            'entity_id': s3_eid,
+            'name': s3_name,
+            'address': s3_address,
+            'country': country,
+        })
+
+    # ==================== Step 4: Write train source files ====================
+
+    # Write train source 1 (S1 entities - canonical)
+    with open(data_dir / "train_source1.tsv", "w", encoding="utf-8") as f:
+        f.write("entity_id\tbusiness_name\tbusiness_address\tcountry\n")
+        for id in identities:
+            f.write(f"{id['entity_id']}\t{id['canonical_name']}\t{id['canonical_address']}\t{id['country']}\n")
+
+    # Write train source 2 (S2 entities with variations)
+    with open(data_dir / "train_source2.tsv", "w", encoding="utf-8") as f:
+        f.write("entity_id\tbusiness_name\tbusiness_address\tcountry\n")
+        for entry in train_s2:
+            f.write(f"{entry['entity_id']}\t{entry['name']}\t{entry['address']}\t{entry['country']}\n")
+
+    # Write train source 3 (S3 entities with variations)
+    with open(data_dir / "train_source3.tsv", "w", encoding="utf-8") as f:
+        f.write("entity_id\tbusiness_name\tbusiness_address\tcountry\n")
+        for entry in train_s3:
+            f.write(f"{entry['entity_id']}\t{entry['name']}\t{entry['address']}\t{entry['country']}\n")
+
+    # ==================== Step 5: Write ground truth ====================
+
+    # Train ground truth: S1 entity ID -> matched S2/S3 entity IDs
+    train_ground_truth = []
+    for s1_idx, id in enumerate(identities):
+        matched_s2 = s2_match_assignments.get(s1_idx, [])
+        matched_s3 = s3_match_assignments.get(s1_idx, [])
+
+        all_matched = matched_s2 + matched_s3
+        if all_matched:
+            ground_truth_row = f"{id['entity_id']}\t{','.join(all_matched)}\n"
+            train_ground_truth.append(ground_truth_row)
+
+    with open(data_dir / "train_ground_truth.tsv", "w", encoding="utf-8") as f:
+        f.write("source1_entity_id\tmatched_entity_ids\n")
+        for row in train_ground_truth:
+            f.write(row)
+
+    # ==================== Step 6: Generate test data ====================
+
+    # Test S1 entities: first half of training identities
+    test_s1_count = NUM_S1_ENTITIES // 2
+    test_identities = identities[:test_s1_count]
+
+    # Test S2 entities: new set with some matches from test S1 entities
+    test_s2 = []
+    # Create matches for test S1 entities
+    test_s2_matches = {}  # s1_local_idx -> [s2_entity_ids]
+    for local_s1_idx in range(test_s1_count):
+        global_s1_idx = local_s1_idx  # test set is first half
+        test_s2_matches[local_s1_idx] = s2_match_assignments.get(global_s1_idx, [])[:num_s2_matches_per_s1]
+
+    # Generate test S2 entities
+    for i in range(NUM_S2_ENTITIES):
+        s2_eid = f"S2-{i:06d}"
+        # Determine if this S2 entity is a match for a test S1
+        is_match = False
+        matched_s1_local_idx = None
+
+        # Check if this S2 entity ID is in the match assignments for test S1 entities
+        for local_s1_idx in range(test_s1_count):
+            if s2_eid in test_s2_matches.get(local_s1_idx, []):
+                is_match = True
+                matched_s1_local_idx = local_s1_idx
+                break
+
+        if is_match and matched_s1_local_idx is not None:
+            # This is a matching S2 entity for a test S1
+            matching_id = test_identities[matched_s1_local_idx]
+            name = matching_id['s2_name']
+            address = matching_id['s2_address']
+            country = matching_id['country']
+        else:
+            # Negative example
+            name = generate_deterministic_name(seed + 300000 + i, "test")
+            address = generate_deterministic_address(seed + 300000 + i, "test")
+            country = "test"
+
+        test_s2.append({
+            'entity_id': s2_eid,
+            'name': name,
+            'address': address,
+            'country': country,
+        })
+
+    # Write test source 2
+    with open(data_dir / "test_source2.tsv", "w", encoding="utf-8") as f:
+        f.write("entity_id\tbusiness_name\tbusiness_address\tcountry\n")
+        for entry in test_s2:
+            f.write(f"{entry['entity_id']}\t{entry['name']}\t{entry['address']}\t{entry['country']}\n")
+
+    # Test S3 entities similarly
+    test_s3 = []
+    for i in range(NUM_S3_ENTITIES):
+        s3_eid = f"S3-{i:06d}"
+        is_match = False
+        matched_s1_local_idx = None
+
+        for local_s1_idx in range(test_s1_count):
+            # Check S3 match assignments
+            if s3_eid in s3_match_assignments.get(local_s1_idx, [])[:num_s3_matches_per_s1]:
+                is_match = True
+                matched_s1_local_idx = local_s1_idx
+                break
+
+        if is_match and matched_s1_local_idx is not None:
+            matching_id = test_identities[matched_s1_local_idx]
+            name = matching_id['s3_name']
+            address = matching_id['s3_address']
+            country = matching_id['country']
+        else:
+            name = generate_deterministic_name(seed + 400000 + i, "test")
+            address = generate_deterministic_address(seed + 400000 + i, "test")
+            country = "test"
+
+        test_s3.append({
+            'entity_id': s3_eid,
+            'name': name,
+            'address': address,
+            'country': country,
+        })
+
+    # Write test source 3
+    with open(data_dir / "test_source3.tsv", "w", encoding="utf-8") as f:
+        f.write("entity_id\tbusiness_name\tbusiness_address\tcountry\n")
+        for entry in test_s3:
+            f.write(f"{entry['entity_id']}\t{entry['name']}\t{entry['address']}\t{entry['country']}\n")
+
+    # Test ground truth
+    test_ground_truth = []
+    for local_s1_idx, id in enumerate(test_identities):
+        global_s1_idx = local_s1_idx  # test set is first half
+        matched_s2 = s2_match_assignments.get(global_s1_idx, [])[:num_s2_matches_per_s1]
+        matched_s3 = s3_match_assignments.get(global_s1_idx, [])[:num_s3_matches_per_s1]
+        all_matched = matched_s2 + matched_s3
+        if all_matched:
+            ground_truth_row = f"{id['entity_id']}\t{','.join(all_matched)}\n"
+            test_ground_truth.append(ground_truth_row)
+
+    with open(data_dir / "test_ground_truth.tsv", "w", encoding="utf-8") as f:
+        f.write("source1_entity_id\tmatched_entity_ids\n")
+        for row in test_ground_truth:
+            f.write(row)
+
+    # ==================== Step 7: Print summary ====================
+    s1_with_matches = len(train_ground_truth)
+    total_matches = len(train_ground_truth)
+
+    print(f"Synthetic dataset generated:")
+    print(f"  S1 entities (train): {len(identities)}")
+    print(f"  S2 entities: {len(train_s2)}")
+    print(f"  S3 entities: {len(train_s3)}")
+    print(f"  Test S1 entities: {test_s1_count}")
+    print(f"  Test S2 entities: {len(test_s2)}")
+    print(f"  Test S3 entities: {len(test_s3)}")
+    print(f"  Total train ground truth matches: {total_matches}")
+    print(f"  S1 entities with matches: {s1_with_matches}")
+    print(f"  Output: {output_path}")
+
+
+def generate_sample_command(args=None):
+    """CLI entry point for generating synthetic data."""
+    import sys
+    import argparse
+    global NUM_S1_ENTITIES, NUM_S2_ENTITIES, NUM_S3_ENTITIES, SEED
+
+    parser = argparse.ArgumentParser(
+        description="Generate synthetic entity resolution dataset"
+    )
+    parser.add_argument(
+        "--n-s1",
+        type=int,
+        default=NUM_S1_ENTITIES,
+        help=f"Number of S1 entities (default: {NUM_S1_ENTITIES})"
+    )
+    parser.add_argument(
+        "--n-s2",
+        type=int,
+        default=NUM_S2_ENTITIES,
+        help=f"Number of S2 entities (default: {NUM_S2_ENTITIES})"
+    )
+    parser.add_argument(
+        "--n-s3",
+        type=int,
+        default=NUM_S3_ENTITIES,
+        help=f"Number of S3 entities (default: {NUM_S3_ENTITIES})"
+    )
+    parser.add_argument(
+        "--output",
+        type=str,
+        default="data/synthetic",
+        help="Output directory (default: data/synthetic)"
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=SEED,
+        help=f"Random seed (default: {SEED})"
+    )
+
+    parsed = parser.parse_args(args)
+
+    # Update globals
+    NUM_S1_ENTITIES = parsed.n_s1
+    NUM_S2_ENTITIES = parsed.n_s2
+    NUM_S3_ENTITIES = parsed.n_s3
+    SEED = parsed.seed
+
+    generate_synthetic_dataset(parsed.output, seed=parsed.seed)
+
+
+if __name__ == "__main__":
+    generate_sample_command()

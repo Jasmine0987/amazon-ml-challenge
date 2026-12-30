@@ -1,0 +1,76 @@
+# Entity Resolution Toolkit Configuration
+# Source of truth for all pipeline paths and settings
+
+# Directory configuration (all paths relative to project root)
+data_dir: data
+work_dir: work
+normalized_dir: work/normalized
+candidates_dir: work/candidates
+model_dir: models
+reports_dir: reports
+output_dir: output
+
+# Pipeline settings
+chunk_size: 100000          # Rows per TSV chunk
+train_candidate_k: 500      # K for training candidate generation
+test_candidate_k: 17        # K for test candidate generation
+default_threshold: 0.8      # Default probability threshold
+house_number_default: false # Whether to include house-number features
+
+# LightGBM training parameters
+lgbm_params:
+  objective: binary
+  metric: average_precision
+  num_leaves: 63
+  learning_rate: 0.05
+  feature_fraction: 0.9
+  bagging_fraction: 0.8
+  bagging_freq: 5
+  n_jobs: -1
+  verbose: -1
+  seed: 1
+
+# Blocking configuration
+blocking:
+  max_key_freq: 1200        # Drop keys shared by more than this many records
+  min_token_len: 3          # Minimum token length for blocking keys
+  stopwords:
+    - the
+    - and
+    - for
+    - inc
+    - llc
+    - ltd
+    - limited
+    - company
+    - corp
+    - corporation
+    - co
+    - corporate
+    - group
+    - services
+    - service
+    - solutions
+    - solution
+    - international
+    - india
+    - usa
+    - us
+
+# Experiment tracking
+experiments:
+  default_seed: 42
+  eval_k: 17                # K at which threshold is chosen
+  thresholds:
+    - 0.5
+    - 0.6
+    - 0.7
+    - 0.75
+    - 0.8
+    - 0.85
+    - 0.9
+
+# Memory settings
+memory:
+  estimated_ram_train_gb: 31  # Kaggle notebook RAM
+  estimated_ram_test_gb: 31
