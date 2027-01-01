@@ -3,9 +3,6 @@
 **Find the same real-world business across three noisy sources: 1.7M reference records, about 10M candidates, no shared IDs.**
 A two-stage pipeline (multi-key blocking, then a LightGBM matcher with an entity-level threshold) built for the Amazon ML Challenge 2026.
 
-> **Status: finished project, competition closed.** I never saw a leaderboard score, so none is claimed here.
-> Every number below was measured on a held-out validation split of the training data, and the limits of that measurement are listed in [Limitations](#limitations).
-
 ![Pipeline overview](docs/diagrams/pipeline.svg)
 
 ## At a glance
@@ -36,7 +33,6 @@ The recorded Agensi demo shows the skill being activated and the pipeline runnin
 
 The demo verification run used 250 synthetic entities and produced a `0.9987` entity F0.5 score with `0.996` Recall@17. It also passed all 47 automated tests. These figures are from the demo validation setup and are not independent real-world generalization results.
 
-- [Demo recording (GIF)](agensi-demo/recording/skill-activation-gif.gif)
 - [Demo recording (MP4)](agensi-demo/recording/skill-activation.mp4)
 - [Recorded demo evidence](agensi-demo/evidence/demo-results.txt)
 
