@@ -18,6 +18,28 @@ A two-stage pipeline (multi-key blocking, then a LightGBM matcher with an entity
 | **Validation (entity F0.5, K = 17)** | **0.855** baseline, **0.884 ± 0.001** after the house-number fix (post-deadline, validation only). |
 | **Hardware** | A free Kaggle CPU notebook (31 GB RAM, no GPU). No external data, APIs or lookups. |
 
+## Demo and evidence
+
+The recorded Agensi demo shows the skill being activated and the pipeline running end to end.
+
+![Skill activation demo](agensi-demo/recording/skill-activation-gif.gif)
+
+### Screenshots
+
+| Input data | Pipeline execution |
+|---|---|
+| [![Input dataset](agensi-demo/screenshots/input-dataset.png)](agensi-demo/screenshots/input-dataset.png) | [![Pipeline execution](agensi-demo/screenshots/pipeline-execution.png)](agensi-demo/screenshots/pipeline-execution.png) |
+
+| Matching results | Entity-resolution analysis |
+|---|---|
+| [![Matching results](agensi-demo/screenshots/matching-results.png)](agensi-demo/screenshots/matching-results.png) | [![Entity-resolution analysis](agensi-demo/screenshots/entity_resolution.png)](agensi-demo/screenshots/entity_resolution.png) |
+
+The demo verification run used 250 synthetic entities and produced a `0.9987` entity F0.5 score with `0.996` Recall@17. It also passed all 47 automated tests. These figures are from the demo validation setup and are not independent real-world generalization results.
+
+- [Demo recording (GIF)](agensi-demo/recording/skill-activation-gif.gif)
+- [Demo recording (MP4)](agensi-demo/recording/skill-activation.mp4)
+- [Recorded demo evidence](agensi-demo/evidence/demo-results.txt)
+
 ## The problem in one example
 
 The same business arrives from three sources with different typos, abbreviations and address formats:
